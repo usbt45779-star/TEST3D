@@ -1,0 +1,1643 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>3D Hero Studio & GLB Exporter</title>
+  <!-- Tailwind CSS for responsive mobile-first UI -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Import Map for Three.js r164 + OrbitControls + GLTFExporter -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+      }
+    }
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #ffffff;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      touch-action: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      background: #ffffff;
+    }
+
+    /* Custom subtle scrollbar for editor drawer */
+    .studio-scroll::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    .studio-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .studio-scroll::-webkit-scrollbar-thumb {
+      background: rgba(15, 23, 42, 0.16);
+      border-radius: 9999px;
+    }
+
+    /* Custom Range Slider */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: #e2e8f0;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #0f172a;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.28);
+      margin-top: -6px;
+      transition: transform 0.12s ease;
+    }
+    input[type="range"]:active::-webkit-slider-thumb {
+      transform: scale(1.15);
+    }
+
+    /* Virtual Joystick Zone */
+    #joystick-zone {
+      touch-action: none;
+    }
+
+    /* Drawer transition */
+    #editor-drawer {
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+    }
+    #editor-drawer.closed {
+      transform: translateY(105%);
+      opacity: 0;
+      pointer-events: none;
+    }
+    #editor-drawer.open {
+      transform: translateY(0%);
+      opacity: 1;
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body class="bg-white text-slate-900">
+
+  <!-- Fullscreen 3D Viewport -->
+  <div id="canvas-container"></div>
+
+  <!-- Top Header Bar (Floating Minimal Studio Controls) -->
+  <header class="fixed top-0 left-0 right-0 z-20 px-3 pt-3 sm:px-5 sm:pt-4 pointer-events-none flex items-center justify-between gap-2">
+    <!-- Brand / Status Pill -->
+    <div class="pointer-events-auto flex items-center gap-2 bg-white/90 backdrop-blur-md border border-slate-200/90 shadow-sm rounded-2xl px-3 py-2">
+      <div class="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></div>
+      <div>
+        <h1 class="text-xs sm:text-sm font-extrabold tracking-tight text-slate-900 leading-none">HERO STUDIO 3D</h1>
+        <p id="status-badge" class="text-[10px] font-medium text-slate-500 mt-0.5 leading-none">State: Idle • Drag to Orbit</p>
+      </div>
+    </div>
+
+    <!-- Right Action Pills: Edit Hero + Export .GLB -->
+    <div class="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
+      <button id="btn-toggle-editor" type="button"
+        class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-900 border border-slate-200 font-semibold text-xs sm:text-sm px-3 py-2.5 rounded-2xl shadow-sm transition">
+        <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z" />
+        </svg>
+        <span>Edit Hero</span>
+      </button>
+
+      <button id="btn-export-glb" type="button"
+        class="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 active:scale-95 text-white font-semibold text-xs sm:text-sm px-3.5 py-2.5 rounded-2xl shadow-md transition">
+        <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3" />
+        </svg>
+        <span>Export .GLB</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Toast / Status Notification Banner (Replaces alert()) -->
+  <div id="toast-box"
+    class="fixed top-16 left-1/2 -translate-x-1/2 z-40 pointer-events-none opacity-0 transition-all duration-300 transform -translate-y-2">
+    <div id="toast-content"
+      class="bg-slate-900/95 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg border border-slate-700/60 flex items-center gap-2 whitespace-nowrap">
+      <span id="toast-dot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+      <span id="toast-text">Ready</span>
+    </div>
+  </div>
+
+  <!-- Bottom HUD Controls: Virtual Thumbstick (Left) + Action Buttons (Right) -->
+  <div id="hud-controls" class="fixed bottom-0 left-0 right-0 z-20 px-4 pb-5 pt-2 sm:px-7 sm:pb-7 pointer-events-none flex items-end justify-between">
+    
+    <!-- Bottom-Left: Smooth Virtual Thumbstick -->
+    <div class="pointer-events-auto flex flex-col items-center gap-1.5">
+      <div id="joystick-zone"
+        class="relative w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-slate-900/[0.04] border-2 border-slate-300/80 backdrop-blur-sm shadow-inner flex items-center justify-center">
+        <!-- Crosshair ticks -->
+        <div class="absolute top-2 w-1 h-2 rounded-full bg-slate-300"></div>
+        <div class="absolute bottom-2 w-1 h-2 rounded-full bg-slate-300"></div>
+        <div class="absolute left-2 w-2 h-1 rounded-full bg-slate-300"></div>
+        <div class="absolute right-2 w-2 h-1 rounded-full bg-slate-300"></div>
+        <!-- Thumbstick Knob -->
+        <div id="joystick-knob"
+          class="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white border-2 border-slate-900 shadow-md flex items-center justify-center transition-transform duration-75">
+          <div class="w-3.5 h-3.5 rounded-full bg-slate-900/80"></div>
+        </div>
+      </div>
+      <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Move / WASD</span>
+    </div>
+
+    <!-- Center Quick Camera Reset Pill (Desktop & Mobile helper) -->
+    <div class="pointer-events-auto hidden xs:flex sm:flex flex-col items-center mb-1">
+      <button id="btn-center-hero" type="button"
+        class="bg-white/90 hover:bg-slate-100 active:scale-95 text-slate-600 border border-slate-200 rounded-full px-3 py-1.5 text-[11px] font-semibold shadow-sm transition">
+        Center Camera
+      </button>
+    </div>
+
+    <!-- Bottom-Right: Action Buttons (Jump, Dance, Attack/Wave) -->
+    <div class="pointer-events-auto flex flex-col items-end gap-2.5">
+      <!-- Secondary Row: Dance & Wave/Attack -->
+      <div class="flex items-center gap-2.5">
+        <button id="btn-dance" type="button"
+          class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/95 hover:bg-indigo-50 active:scale-90 border-2 border-indigo-200 shadow-md flex flex-col items-center justify-center gap-0.5 transition">
+          <svg class="w-5 h-5 text-indigo-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z" />
+          </svg>
+          <span class="text-[10px] font-bold text-slate-700">DANCE</span>
+        </button>
+
+        <button id="btn-attack" type="button"
+          class="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-white/95 hover:bg-amber-50 active:scale-90 border-2 border-amber-300 shadow-md flex flex-col items-center justify-center gap-0.5 transition">
+          <svg class="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+          </svg>
+          <span class="text-[10px] font-bold text-slate-700">ACTION</span>
+        </button>
+      </div>
+
+      <!-- Primary Jump Button -->
+      <button id="btn-jump" type="button"
+        class="w-28 sm:w-32 h-13 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 active:scale-95 text-white shadow-lg flex items-center justify-center gap-1.5 transition">
+        <svg class="w-4 h-4 text-sky-400" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7" />
+        </svg>
+        <span class="text-xs font-extrabold tracking-wide">JUMP</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Collapsible Mobile-Optimized Hero Editor Drawer -->
+  <aside id="editor-drawer"
+    class="closed fixed inset-x-0 bottom-0 sm:inset-x-auto sm:right-4 sm:bottom-4 sm:top-16 sm:w-96 z-30 bg-white/98 backdrop-blur-xl border-t sm:border border-slate-200 rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[76vh] sm:max-h-none">
+    
+    <!-- Drawer Header -->
+    <div class="px-5 pt-3.5 pb-3 border-b border-slate-100 flex items-center justify-between shrink-0">
+      <div>
+        <div class="w-10 h-1 bg-slate-200 rounded-full mx-auto mb-2 sm:hidden"></div>
+        <h2 class="text-sm font-extrabold text-slate-900">Customize 3D Hero</h2>
+        <p class="text-[11px] text-slate-500">Live edits automatically bake into .GLB export</p>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button id="btn-reset-hero" type="button"
+          class="text-xs font-semibold text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2.5 py-1.5 rounded-xl transition">
+          Reset
+        </button>
+        <button id="btn-close-editor" type="button"
+          class="w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center transition"
+          aria-label="Close Editor">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Drawer Tabs -->
+    <div class="px-4 pt-2.5 pb-2 border-b border-slate-100 flex gap-1.5 shrink-0">
+      <button type="button" data-tab="colors"
+        class="editor-tab flex-1 py-2 text-xs font-bold rounded-xl bg-slate-900 text-white transition">
+        Colors
+      </button>
+      <button type="button" data-tab="gear"
+        class="editor-tab flex-1 py-2 text-xs font-bold rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 transition">
+        Head & Gear
+      </button>
+      <button type="button" data-tab="body"
+        class="editor-tab flex-1 py-2 text-xs font-bold rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200 transition">
+        Proportions
+      </button>
+    </div>
+
+    <!-- Drawer Scrollable Body -->
+    <div class="p-4 overflow-y-auto studio-scroll space-y-4 flex-1">
+
+      <!-- TAB 1: COLORS & MATERIALS -->
+      <div id="tab-colors" class="tab-panel space-y-3.5">
+        <!-- Skin Tone -->
+        <div class="bg-slate-50 p-3 rounded-2xl border border-slate-100">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-slate-700">Skin Tone</span>
+            <input type="color" id="picker-skin" value="#ffdbac" class="w-6 h-6 rounded-lg border-0 bg-transparent cursor-pointer" />
+          </div>
+          <div class="flex flex-wrap gap-2" data-color-target="skin">
+            <button type="button" data-color="#ffdbac" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#ffdbac"></button>
+            <button type="button" data-color="#f1c27d" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#f1c27d"></button>
+            <button type="button" data-color="#e0ac69" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#e0ac69"></button>
+            <button type="button" data-color="#c68642" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#c68642"></button>
+            <button type="button" data-color="#8d5524" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#8d5524"></button>
+            <button type="button" data-color="#94a3b8" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#94a3b8"></button>
+          </div>
+        </div>
+
+        <!-- Armor / Shirt -->
+        <div class="bg-slate-50 p-3 rounded-2xl border border-slate-100">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-slate-700">Armor / Shirt</span>
+            <input type="color" id="picker-armor" value="#2563eb" class="w-6 h-6 rounded-lg border-0 bg-transparent cursor-pointer" />
+          </div>
+          <div class="flex flex-wrap gap-2" data-color-target="armor">
+            <button type="button" data-color="#2563eb" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#2563eb"></button>
+            <button type="button" data-color="#dc2626" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#dc2626"></button>
+            <button type="button" data-color="#10b981" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#10b981"></button>
+            <button type="button" data-color="#7c3aed" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#7c3aed"></button>
+            <button type="button" data-color="#f59e0b" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#f59e0b"></button>
+            <button type="button" data-color="#1e293b" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#1e293b"></button>
+          </div>
+        </div>
+
+        <!-- Pants -->
+        <div class="bg-slate-50 p-3 rounded-2xl border border-slate-100">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-slate-700">Pants / Leggings</span>
+            <input type="color" id="picker-pants" value="#1e293b" class="w-6 h-6 rounded-lg border-0 bg-transparent cursor-pointer" />
+          </div>
+          <div class="flex flex-wrap gap-2" data-color-target="pants">
+            <button type="button" data-color="#1e293b" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#1e293b"></button>
+            <button type="button" data-color="#334155" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#334155"></button>
+            <button type="button" data-color="#1d4ed8" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#1d4ed8"></button>
+            <button type="button" data-color="#78350f" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#78350f"></button>
+            <button type="button" data-color="#e2e8f0" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#e2e8f0"></button>
+            <button type="button" data-color="#991b1b" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#991b1b"></button>
+          </div>
+        </div>
+
+        <!-- Boots -->
+        <div class="bg-slate-50 p-3 rounded-2xl border border-slate-100">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-slate-700">Boots & Gloves</span>
+            <input type="color" id="picker-boots" value="#0f172a" class="w-6 h-6 rounded-lg border-0 bg-transparent cursor-pointer" />
+          </div>
+          <div class="flex flex-wrap gap-2" data-color-target="boots">
+            <button type="button" data-color="#0f172a" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#0f172a"></button>
+            <button type="button" data-color="#92400e" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#92400e"></button>
+            <button type="button" data-color="#dc2626" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#dc2626"></button>
+            <button type="button" data-color="#f8fafc" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#f8fafc"></button>
+            <button type="button" data-color="#eab308" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#eab308"></button>
+            <button type="button" data-color="#0284c7" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#0284c7"></button>
+          </div>
+        </div>
+
+        <!-- Cape & Hair -->
+        <div class="bg-slate-50 p-3 rounded-2xl border border-slate-100">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-bold text-slate-700">Cape & Hair Accent</span>
+            <input type="color" id="picker-accent" value="#ef4444" class="w-6 h-6 rounded-lg border-0 bg-transparent cursor-pointer" />
+          </div>
+          <div class="flex flex-wrap gap-2" data-color-target="accent">
+            <button type="button" data-color="#ef4444" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#ef4444"></button>
+            <button type="button" data-color="#facc15" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#facc15"></button>
+            <button type="button" data-color="#3b82f6" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#3b82f6"></button>
+            <button type="button" data-color="#8b5cf6" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#8b5cf6"></button>
+            <button type="button" data-color="#111827" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#111827"></button>
+            <button type="button" data-color="#ffffff" class="swatch w-7 h-7 rounded-full border-2 border-white shadow ring-1 ring-slate-300" style="background:#ffffff"></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: HEADGEAR, CAPE & HANDHELD PROPS -->
+      <div id="tab-gear" class="tab-panel hidden space-y-4">
+        <!-- Headgear Selector -->
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-2">Head Style / Headgear</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" data-headgear="hair"
+              class="gear-btn py-2.5 px-3 rounded-xl border-2 border-slate-900 bg-slate-900 text-white text-xs font-bold transition">
+              Hero Spiky Hair
+            </button>
+            <button type="button" data-headgear="helmet"
+              class="gear-btn py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition">
+              Knight Helmet
+            </button>
+            <button type="button" data-headgear="hood"
+              class="gear-btn py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition">
+              Ninja Hood
+            </button>
+            <button type="button" data-headgear="crown"
+              class="gear-btn py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition">
+              Royal Crown
+            </button>
+          </div>
+        </div>
+
+        <!-- Handheld Prop Selector -->
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-2">Right-Hand Prop / Weapon</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" data-prop="sword"
+              class="prop-btn py-2.5 px-3 rounded-xl border-2 border-slate-900 bg-slate-900 text-white text-xs font-bold transition">
+              Energy Sword
+            </button>
+            <button type="button" data-prop="shield"
+              class="prop-btn py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition">
+              Aegis Shield
+            </button>
+            <button type="button" data-prop="staff"
+              class="prop-btn py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition">
+              Magic Staff
+            </button>
+            <button type="button" data-prop="none"
+              class="prop-btn py-2.5 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition">
+              Unarmed (None)
+            </button>
+          </div>
+        </div>
+
+        <!-- Hero Cape Toggle -->
+        <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 flex items-center justify-between">
+          <div>
+            <p class="text-xs font-bold text-slate-800">Hero Flowing Cape</p>
+            <p class="text-[11px] text-slate-500">Articulated cape attached to shoulders</p>
+          </div>
+          <button id="btn-toggle-cape" type="button"
+            class="w-12 h-7 rounded-full bg-slate-900 p-1 transition flex items-center justify-end">
+            <span class="w-5 h-5 rounded-full bg-white shadow"></span>
+          </button>
+        </div>
+      </div>
+
+      <!-- TAB 3: BODY PROPORTIONS -->
+      <div id="tab-body" class="tab-panel hidden space-y-4">
+        <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 space-y-1.5">
+          <div class="flex justify-between text-xs font-bold">
+            <span class="text-slate-700">Hero Height</span>
+            <span id="val-height" class="text-slate-900">1.00x</span>
+          </div>
+          <input id="slider-height" type="range" min="0.80" max="1.25" step="0.01" value="1.00" class="w-full" />
+        </div>
+
+        <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 space-y-1.5">
+          <div class="flex justify-between text-xs font-bold">
+            <span class="text-slate-700">Build / Muscle Bulk</span>
+            <span id="val-bulk" class="text-slate-900">1.00x</span>
+          </div>
+          <input id="slider-bulk" type="range" min="0.78" max="1.35" step="0.01" value="1.00" class="w-full" />
+        </div>
+
+        <div class="bg-slate-50 p-3.5 rounded-2xl border border-slate-100 space-y-1.5">
+          <div class="flex justify-between text-xs font-bold">
+            <span class="text-slate-700">Head Scale (Stylized vs Realistic)</span>
+            <span id="val-head" class="text-slate-900">1.00x</span>
+          </div>
+          <input id="slider-head" type="range" min="0.80" max="1.35" step="0.01" value="1.00" class="w-full" />
+        </div>
+      </div>
+
+    </div>
+  </aside>
+
+  <!-- Main Three.js Application Logic -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+    // =========================================================================
+    // 1. SCENE, CAMERA & RENDERER SETUP (PURE WHITE STUDIO)
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xffffff);
+    // Subtle distance fog blending seamlessly into pure white background
+    scene.fog = new THREE.Fog(0xffffff, 14, 34);
+
+    const camera = new THREE.PerspectiveCamera(
+      42,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      100
+    );
+    camera.position.set(0, 2.3, 5.4);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance'
+    });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    container.appendChild(renderer.domElement);
+
+    // OrbitControls for smooth touch/mouse orbit & zoom
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.enablePan = false;
+    controls.minDistance = 2.4;
+    controls.maxDistance = 11;
+    controls.maxPolarAngle = Math.PI * 0.485;
+    controls.target.set(0, 1.15, 0);
+
+    // =========================================================================
+    // 2. CRISP STUDIO LIGHTING & FLOOR GRID / SOFT SHADOW
+    // =========================================================================
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0xe2e8f0, 1.35);
+    hemiLight.position.set(0, 10, 0);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.65);
+    keyLight.position.set(4.5, 8.5, 5.5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 1024;
+    keyLight.shadow.mapSize.height = 1024;
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 25;
+    const d = 6;
+    keyLight.shadow.camera.left = -d;
+    keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d;
+    keyLight.shadow.camera.bottom = -d;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0xe0f2fe, 0.75);
+    rimLight.position.set(-5, 5, -5);
+    scene.add(rimLight);
+
+    // Shadow-receiving pure white floor plane
+    const floorGeo = new THREE.PlaneGeometry(40, 40);
+    const floorMat = new THREE.ShadowMaterial({ opacity: 0.14 });
+    const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.receiveShadow = true;
+    scene.add(floorMesh);
+
+    // Subtle studio floor grid & center ring
+    const gridHelper = new THREE.GridHelper(24, 24, 0xcbd5e1, 0xf1f5f9);
+    gridHelper.position.y = 0.001;
+    scene.add(gridHelper);
+
+    const ringGeo = new THREE.RingGeometry(0.95, 1.0, 48);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xe2e8f0,
+      side: THREE.DoubleSide
+    });
+    const studioRing = new THREE.Mesh(ringGeo, ringMat);
+    studioRing.rotation.x = -Math.PI / 2;
+    studioRing.position.y = 0.002;
+    scene.add(studioRing);
+
+    // =========================================================================
+    // 3. ARTICULATED 3D HUMANOID HERO CONSTRUCTION
+    // =========================================================================
+    const defaultConfig = {
+      skin: '#ffdbac',
+      armor: '#2563eb',
+      pants: '#1e293b',
+      boots: '#0f172a',
+      accent: '#ef4444',
+      headgear: 'hair',
+      prop: 'sword',
+      cape: true,
+      height: 1.0,
+      bulk: 1.0,
+      headScale: 1.0
+    };
+
+    const heroConfig = { ...defaultConfig };
+
+    // Shared PBR materials for crisp look & clean GLB export
+    const materials = {
+      skin: new THREE.MeshStandardMaterial({ color: heroConfig.skin, roughness: 0.55, metalness: 0.05 }),
+      armor: new THREE.MeshStandardMaterial({ color: heroConfig.armor, roughness: 0.38, metalness: 0.18 }),
+      pants: new THREE.MeshStandardMaterial({ color: heroConfig.pants, roughness: 0.65, metalness: 0.08 }),
+      boots: new THREE.MeshStandardMaterial({ color: heroConfig.boots, roughness: 0.4, metalness: 0.25 }),
+      accent: new THREE.MeshStandardMaterial({ color: heroConfig.accent, roughness: 0.45, metalness: 0.12 }),
+      eye: new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2, metalness: 0.1 }),
+      eyeWhite: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2 }),
+      metal: new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.85 }),
+      gold: new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.8 }),
+      energy: new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.65,
+        roughness: 0.2
+      })
+    };
+
+    // Helper to create shadow-enabled meshes
+    function makeMesh(geo, mat, name = '') {
+      const m = new THREE.Mesh(geo, mat);
+      if (name) m.name = name;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      return m;
+    }
+
+    // Root hero container (handles world position & facing angle)
+    const heroRoot = new THREE.Group();
+    heroRoot.name = 'HeroCharacterRoot';
+    scene.add(heroRoot);
+
+    // Pelvis / Hips pivot (root of skeletal hierarchy)
+    const pelvisPivot = new THREE.Group();
+    pelvisPivot.name = 'Pelvis';
+    pelvisPivot.position.y = 0.96;
+    heroRoot.add(pelvisPivot);
+
+    const pelvisMesh = makeMesh(new THREE.BoxGeometry(0.42, 0.18, 0.24), materials.pants, 'PelvisMesh');
+    pelvisPivot.add(pelvisMesh);
+
+    // Belt detail
+    const beltMesh = makeMesh(new THREE.BoxGeometry(0.44, 0.06, 0.26), materials.boots, 'BeltMesh');
+    beltMesh.position.y = 0.08;
+    pelvisPivot.add(beltMesh);
+
+    const buckleMesh = makeMesh(new THREE.BoxGeometry(0.1, 0.07, 0.275), materials.gold, 'BeltBuckle');
+    buckleMesh.position.y = 0.08;
+    pelvisPivot.add(buckleMesh);
+
+    // Torso / Chest pivot
+    const torsoPivot = new THREE.Group();
+    torsoPivot.name = 'Torso';
+    torsoPivot.position.y = 0.09;
+    pelvisPivot.add(torsoPivot);
+
+    const chestMesh = makeMesh(new THREE.BoxGeometry(0.48, 0.54, 0.27), materials.armor, 'ChestArmor');
+    chestMesh.position.y = 0.27;
+    torsoPivot.add(chestMesh);
+
+    // Chest Emblem
+    const emblemMesh = makeMesh(new THREE.OctahedronGeometry(0.085, 0), materials.gold, 'ChestEmblem');
+    emblemMesh.scale.set(1, 1.2, 0.45);
+    emblemMesh.position.set(0, 0.34, 0.145);
+    torsoPivot.add(emblemMesh);
+
+    // Shoulder pads
+    const leftShoulderPad = makeMesh(new THREE.SphereGeometry(0.13, 16, 12), materials.armor, 'LeftShoulderPad');
+    leftShoulderPad.scale.set(1.1, 0.85, 1.1);
+    leftShoulderPad.position.set(-0.31, 0.50, 0);
+    torsoPivot.add(leftShoulderPad);
+
+    const rightShoulderPad = makeMesh(new THREE.SphereGeometry(0.13, 16, 12), materials.armor, 'RightShoulderPad');
+    rightShoulderPad.scale.set(1.1, 0.85, 1.1);
+    rightShoulderPad.position.set(0.31, 0.50, 0);
+    torsoPivot.add(rightShoulderPad);
+
+    // Cape Pivot (attached to upper back)
+    const capePivot = new THREE.Group();
+    capePivot.name = 'CapePivot';
+    capePivot.position.set(0, 0.52, -0.145);
+    torsoPivot.add(capePivot);
+
+    const capeGeo = new THREE.BoxGeometry(0.46, 0.78, 0.03);
+    const capeMesh = makeMesh(capeGeo, materials.accent, 'HeroCapeMesh');
+    capeMesh.position.set(0, -0.39, -0.02);
+    capeMesh.rotation.x = 0.14;
+    capePivot.add(capeMesh);
+
+    // Neck & Head Pivot
+    const headPivot = new THREE.Group();
+    headPivot.name = 'Head';
+    headPivot.position.y = 0.56;
+    torsoPivot.add(headPivot);
+
+    const neckMesh = makeMesh(new THREE.CylinderGeometry(0.08, 0.09, 0.1, 12), materials.skin, 'Neck');
+    neckMesh.position.y = 0.04;
+    headPivot.add(neckMesh);
+
+    // Stylized Hero Head
+    const headMesh = makeMesh(new THREE.BoxGeometry(0.36, 0.36, 0.34), materials.skin, 'HeadMesh');
+    headMesh.position.y = 0.25;
+    headPivot.add(headMesh);
+
+    // Expressive Eyes
+    const leftEyeWhite = makeMesh(new THREE.BoxGeometry(0.075, 0.085, 0.02), materials.eyeWhite, 'LeftEyeWhite');
+    leftEyeWhite.position.set(-0.085, 0.26, 0.172);
+    headPivot.add(leftEyeWhite);
+
+    const leftPupil = makeMesh(new THREE.BoxGeometry(0.045, 0.06, 0.025), materials.eye, 'LeftPupil');
+    leftPupil.position.set(-0.08, 0.255, 0.176);
+    headPivot.add(leftPupil);
+
+    const rightEyeWhite = makeMesh(new THREE.BoxGeometry(0.075, 0.085, 0.02), materials.eyeWhite, 'RightEyeWhite');
+    rightEyeWhite.position.set(0.085, 0.26, 0.172);
+    headPivot.add(rightEyeWhite);
+
+    const rightPupil = makeMesh(new THREE.BoxGeometry(0.045, 0.06, 0.025), materials.eye, 'RightPupil');
+    rightPupil.position.set(0.08, 0.255, 0.176);
+    headPivot.add(rightPupil);
+
+    // Headgear Groups
+    const headgearGroups = {
+      hair: new THREE.Group(),
+      helmet: new THREE.Group(),
+      hood: new THREE.Group(),
+      crown: new THREE.Group()
+    };
+    Object.entries(headgearGroups).forEach(([key, grp]) => {
+      grp.name = `Headgear_${key}`;
+      grp.position.y = 0.25;
+      headPivot.add(grp);
+    });
+
+    // 1. Spiky Hero Hair
+    const hairTop = makeMesh(new THREE.BoxGeometry(0.39, 0.13, 0.37), materials.accent, 'HairBase');
+    hairTop.position.set(0, 0.17, -0.01);
+    headgearGroups.hair.add(hairTop);
+    for (let i = -1; i <= 1; i++) {
+      const spike = makeMesh(new THREE.ConeGeometry(0.08, 0.2, 6), materials.accent, `HairSpike_${i}`);
+      spike.position.set(i * 0.1, 0.26, 0.03);
+      spike.rotation.x = 0.35;
+      spike.rotation.z = -i * 0.25;
+      headgearGroups.hair.add(spike);
+    }
+
+    // 2. Knight Helmet
+    const helmDome = makeMesh(new THREE.BoxGeometry(0.41, 0.41, 0.39), materials.metal, 'KnightHelmet');
+    helmDome.position.set(0, 0.02, 0);
+    headgearGroups.helmet.add(helmDome);
+    const visorSlit = makeMesh(new THREE.BoxGeometry(0.3, 0.07, 0.41), materials.eye, 'HelmetVisor');
+    visorSlit.position.set(0, 0.01, 0.01);
+    headgearGroups.helmet.add(visorSlit);
+    const plume = makeMesh(new THREE.BoxGeometry(0.07, 0.16, 0.34), materials.accent, 'HelmetPlume');
+    plume.position.set(0, 0.27, -0.02);
+    headgearGroups.helmet.add(plume);
+
+    // 3. Ninja Hood
+    const hoodCap = makeMesh(new THREE.BoxGeometry(0.4, 0.4, 0.38), materials.boots, 'NinjaHood');
+    hoodCap.position.set(0, 0.01, 0);
+    headgearGroups.hood.add(hoodCap);
+    const ninjaBand = makeMesh(new THREE.BoxGeometry(0.41, 0.07, 0.39), materials.accent, 'NinjaHeadband');
+    ninjaBand.position.set(0, 0.11, 0);
+    headgearGroups.hood.add(ninjaBand);
+    const ninjaFaceWindow = makeMesh(new THREE.BoxGeometry(0.28, 0.1, 0.03), materials.skin, 'NinjaEyeWindow');
+    ninjaFaceWindow.position.set(0, 0.01, 0.185);
+    headgearGroups.hood.add(ninjaFaceWindow);
+
+    // 4. Royal Crown
+    const crownBase = makeMesh(new THREE.CylinderGeometry(0.18, 0.16, 0.11, 8), materials.gold, 'RoyalCrown');
+    crownBase.position.set(0, 0.22, 0);
+    headgearGroups.crown.add(crownBase);
+    for (let i = 0; i < 6; i++) {
+      const angle = (i / 6) * Math.PI * 2;
+      const point = makeMesh(new THREE.ConeGeometry(0.035, 0.09, 4), materials.gold, `CrownSpike_${i}`);
+      point.position.set(Math.cos(angle) * 0.15, 0.30, Math.sin(angle) * 0.15);
+      headgearGroups.crown.add(point);
+    }
+
+    // Helper to build articulated limbs (Upper + Fore/Lower pivot)
+    function createArm(side) {
+      const sign = side === 'left' ? -1 : 1;
+      const label = side === 'left' ? 'Left' : 'Right';
+
+      const shoulderPivot = new THREE.Group();
+      shoulderPivot.name = `${label}UpperArm`;
+      shoulderPivot.position.set(sign * 0.32, 0.46, 0);
+      torsoPivot.add(shoulderPivot);
+
+      const upperArmMesh = makeMesh(new THREE.CapsuleGeometry(0.075, 0.18, 8, 12), materials.skin, `${label}UpperArmMesh`);
+      upperArmMesh.position.y = -0.13;
+      shoulderPivot.add(upperArmMesh);
+
+      const elbowPivot = new THREE.Group();
+      elbowPivot.name = `${label}ForeArm`;
+      elbowPivot.position.y = -0.27;
+      shoulderPivot.add(elbowPivot);
+
+      const foreArmMesh = makeMesh(new THREE.CapsuleGeometry(0.068, 0.17, 8, 12), materials.boots, `${label}ForeArmMesh`);
+      foreArmMesh.position.y = -0.12;
+      elbowPivot.add(foreArmMesh);
+
+      const handMesh = makeMesh(new THREE.SphereGeometry(0.075, 12, 12), materials.boots, `${label}Hand`);
+      handMesh.position.y = -0.25;
+      elbowPivot.add(handMesh);
+
+      return { shoulderPivot, elbowPivot, handMesh };
+    }
+
+    const leftArm = createArm('left');
+    const rightArm = createArm('right');
+
+    // Handheld Props attached to Right Hand
+    const propGroups = {
+      sword: new THREE.Group(),
+      shield: new THREE.Group(),
+      staff: new THREE.Group(),
+      none: new THREE.Group()
+    };
+
+    Object.entries(propGroups).forEach(([key, grp]) => {
+      grp.name = `Prop_${key}`;
+      grp.position.set(0, -0.26, 0.04);
+      rightArm.elbowPivot.add(grp);
+    });
+
+    // 1. Energy Sword
+    const hilt = makeMesh(new THREE.CylinderGeometry(0.025, 0.025, 0.22, 10), materials.boots, 'SwordHilt');
+    hilt.rotation.x = Math.PI / 2;
+    propGroups.sword.add(hilt);
+    const guard = makeMesh(new THREE.BoxGeometry(0.16, 0.03, 0.04), materials.gold, 'SwordGuard');
+    guard.position.z = 0.1;
+    propGroups.sword.add(guard);
+    const blade = makeMesh(new THREE.BoxGeometry(0.055, 0.018, 0.72), materials.energy, 'SwordBlade');
+    blade.position.z = 0.47;
+    propGroups.sword.add(blade);
+
+    // 2. Aegis Shield
+    const shieldBody = makeMesh(new THREE.CylinderGeometry(0.28, 0.24, 0.04, 8), materials.armor, 'ShieldPlate');
+    shieldBody.rotation.z = Math.PI / 2;
+    shieldBody.position.set(0.06, 0, 0.05);
+    propGroups.shield.add(shieldBody);
+    const shieldRim = makeMesh(new THREE.TorusGeometry(0.25, 0.025, 8, 16), materials.gold, 'ShieldRim');
+    shieldRim.rotation.y = Math.PI / 2;
+    shieldRim.position.set(0.08, 0, 0.05);
+    propGroups.shield.add(shieldRim);
+
+    // 3. Magic Staff
+    const staffPole = makeMesh(new THREE.CylinderGeometry(0.022, 0.022, 1.15, 10), materials.boots, 'StaffPole');
+    staffPole.rotation.x = Math.PI / 2;
+    staffPole.position.z = 0.25;
+    propGroups.staff.add(staffPole);
+    const staffOrb = makeMesh(new THREE.OctahedronGeometry(0.09, 1), materials.energy, 'StaffOrb');
+    staffOrb.position.z = 0.86;
+    propGroups.staff.add(staffOrb);
+
+    // Helper to build articulated legs
+    function createLeg(side) {
+      const sign = side === 'left' ? -1 : 1;
+      const label = side === 'left' ? 'Left' : 'Right';
+
+      const hipPivot = new THREE.Group();
+      hipPivot.name = `${label}Thigh`;
+      hipPivot.position.set(sign * 0.13, -0.06, 0);
+      pelvisPivot.add(hipPivot);
+
+      const thighMesh = makeMesh(new THREE.CapsuleGeometry(0.09, 0.24, 8, 12), materials.pants, `${label}ThighMesh`);
+      thighMesh.position.y = -0.18;
+      hipPivot.add(thighMesh);
+
+      const kneePivot = new THREE.Group();
+      kneePivot.name = `${label}Calf`;
+      kneePivot.position.y = -0.36;
+      hipPivot.add(kneePivot);
+
+      const calfMesh = makeMesh(new THREE.CapsuleGeometry(0.08, 0.24, 8, 12), materials.pants, `${label}CalfMesh`);
+      calfMesh.position.y = -0.18;
+      kneePivot.add(calfMesh);
+
+      const bootMesh = makeMesh(new THREE.BoxGeometry(0.17, 0.13, 0.28), materials.boots, `${label}Boot`);
+      bootMesh.position.set(0, -0.36, 0.045);
+      kneePivot.add(bootMesh);
+
+      return { hipPivot, kneePivot };
+    }
+
+    const leftLeg = createLeg('left');
+    const rightLeg = createLeg('right');
+
+    // =========================================================================
+    // 4. HERO CUSTOMIZATION UPDATER
+    // =========================================================================
+    function applyHeroCustomization() {
+      materials.skin.color.set(heroConfig.skin);
+      materials.armor.color.set(heroConfig.armor);
+      materials.pants.color.set(heroConfig.pants);
+      materials.boots.color.set(heroConfig.boots);
+      materials.accent.color.set(heroConfig.accent);
+
+      // Headgear visibility
+      Object.entries(headgearGroups).forEach(([key, grp]) => {
+        grp.visible = key === heroConfig.headgear;
+      });
+
+      // Prop visibility
+      Object.entries(propGroups).forEach(([key, grp]) => {
+        grp.visible = key === heroConfig.prop;
+      });
+
+      // Cape visibility
+      capePivot.visible = heroConfig.cape;
+
+      // Body proportions
+      heroRoot.scale.set(
+        heroConfig.bulk,
+        heroConfig.height,
+        heroConfig.bulk
+      );
+
+      // Compensate head scale so head stays proportional to user's headScale slider
+      const invBulk = 1 / heroConfig.bulk;
+      const invHeight = 1 / heroConfig.height;
+      headPivot.scale.set(
+        heroConfig.headScale * invBulk,
+        heroConfig.headScale * invHeight,
+        heroConfig.headScale * invBulk
+      );
+    }
+
+    applyHeroCustomization();
+
+    // =========================================================================
+    // 5. HERO CONTROLLER STATE, JOYSTICK & KEYBOARD INPUT
+    // =========================================================================
+    const inputState = {
+      moveX: 0,
+      moveZ: 0,
+      keys: {}
+    };
+
+    const heroPhysics = {
+      pos: new THREE.Vector3(0, 0, 0),
+      velY: 0,
+      isGrounded: true,
+      facingAngle: 0,
+      walkPhase: 0,
+      currentAction: 'idle', // 'idle' | 'walk' | 'dance' | 'attack'
+      actionTimer: 0
+    };
+
+    const statusBadge = document.getElementById('status-badge');
+    function updateStatusText() {
+      const labelMap = {
+        idle: 'Idle',
+        walk: 'Walking / Running',
+        dance: 'Dancing',
+        attack: 'Hero Action'
+      };
+      const airText = heroPhysics.isGrounded ? '' : ' (Airborne)';
+      statusBadge.textContent = `State: ${labelMap[heroPhysics.currentAction]}${airText}`;
+    }
+
+    // Virtual Joystick Logic
+    const joystickZone = document.getElementById('joystick-zone');
+    const joystickKnob = document.getElementById('joystick-knob');
+    let activeTouchId = null;
+    const maxRadius = 38;
+
+    function handleJoystickMove(clientX, clientY) {
+      const rect = joystickZone.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      let dx = clientX - centerX;
+      let dy = clientY - centerY;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > maxRadius) {
+        dx = (dx / dist) * maxRadius;
+        dy = (dy / dist) * maxRadius;
+      }
+
+      joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      inputState.moveX = dx / maxRadius;
+      inputState.moveZ = dy / maxRadius;
+    }
+
+    function resetJoystick() {
+      activeTouchId = null;
+      joystickKnob.style.transform = 'translate(0px, 0px)';
+      inputState.moveX = 0;
+      inputState.moveZ = 0;
+    }
+
+    joystickZone.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      joystickZone.setPointerCapture(e.pointerId);
+      activeTouchId = e.pointerId;
+      handleJoystickMove(e.clientX, e.clientY);
+    });
+
+    joystickZone.addEventListener('pointermove', (e) => {
+      if (e.pointerId === activeTouchId) {
+        e.stopPropagation();
+        handleJoystickMove(e.clientX, e.clientY);
+      }
+    });
+
+    joystickZone.addEventListener('pointerup', (e) => {
+      if (e.pointerId === activeTouchId) {
+        resetJoystick();
+      }
+    });
+
+    joystickZone.addEventListener('pointercancel', (e) => {
+      if (e.pointerId === activeTouchId) {
+        resetJoystick();
+      }
+    });
+
+    // Keyboard fallback (WASD / Arrows / Space)
+    window.addEventListener('keydown', (e) => {
+      inputState.keys[e.code] = true;
+      if (e.code === 'Space') triggerJump();
+    });
+    window.addEventListener('keyup', (e) => {
+      inputState.keys[e.code] = false;
+    });
+
+    // Action Triggers
+    function triggerJump() {
+      if (heroPhysics.isGrounded) {
+        heroPhysics.velY = 6.2;
+        heroPhysics.isGrounded = false;
+        updateStatusText();
+      }
+    }
+
+    function triggerDance() {
+      if (heroPhysics.currentAction === 'dance') {
+        heroPhysics.currentAction = 'idle';
+      } else {
+        heroPhysics.currentAction = 'dance';
+        heroPhysics.actionTimer = 0;
+      }
+      updateStatusText();
+    }
+
+    function triggerAttack() {
+      heroPhysics.currentAction = 'attack';
+      heroPhysics.actionTimer = 0.65;
+      updateStatusText();
+    }
+
+    document.getElementById('btn-jump').addEventListener('click', triggerJump);
+    document.getElementById('btn-dance').addEventListener('click', triggerDance);
+    document.getElementById('btn-attack').addEventListener('click', triggerAttack);
+
+    document.getElementById('btn-center-hero').addEventListener('click', () => {
+      heroPhysics.pos.set(0, 0, 0);
+      heroRoot.position.set(0, 0, 0);
+      controls.target.set(0, 1.15, 0);
+      camera.position.set(0, 2.3, 5.4);
+      showToast('Camera & Hero centered');
+    });
+
+    // =========================================================================
+    // 6. PROCEDURAL REAL-TIME ANIMATION ENGINE
+    // =========================================================================
+    function updateHeroAnimation(dt, elapsed) {
+      // Combine joystick and keyboard input
+      let kx = 0;
+      let kz = 0;
+      if (inputState.keys['KeyA'] || inputState.keys['ArrowLeft']) kx -= 1;
+      if (inputState.keys['KeyD'] || inputState.keys['ArrowRight']) kx += 1;
+      if (inputState.keys['KeyW'] || inputState.keys['ArrowUp']) kz -= 1;
+      if (inputState.keys['KeyS'] || inputState.keys['ArrowDown']) kz += 1;
+
+      const rawX = Math.abs(inputState.moveX) > 0.05 ? inputState.moveX : kx;
+      const rawZ = Math.abs(inputState.moveZ) > 0.05 ? inputState.moveZ : kz;
+      const moveMag = Math.min(1, Math.hypot(rawX, rawZ));
+
+      // Movement relative to camera azimuth
+      if (moveMag > 0.08) {
+        const camAngle = Math.atan2(
+          camera.position.x - controls.target.x,
+          camera.position.z - controls.target.z
+        );
+        const inputAngle = Math.atan2(rawX, rawZ);
+        const targetAngle = camAngle + inputAngle;
+
+        // Smooth angular interpolation
+        let diff = targetAngle - heroPhysics.facingAngle;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        heroPhysics.facingAngle += diff * Math.min(1, dt * 12);
+
+        const speed = 3.4 * moveMag;
+        heroPhysics.pos.x += Math.sin(heroPhysics.facingAngle) * speed * dt;
+        heroPhysics.pos.z += Math.cos(heroPhysics.facingAngle) * speed * dt;
+
+        // Keep within studio floor bounds
+        heroPhysics.pos.x = THREE.MathUtils.clamp(heroPhysics.pos.x, -9.5, 9.5);
+        heroPhysics.pos.z = THREE.MathUtils.clamp(heroPhysics.pos.z, -9.5, 9.5);
+
+        if (heroPhysics.currentAction !== 'attack') {
+          heroPhysics.currentAction = 'walk';
+        }
+      } else if (heroPhysics.currentAction === 'walk') {
+        heroPhysics.currentAction = 'idle';
+      }
+
+      // Gravity & Jumping
+      if (!heroPhysics.isGrounded) {
+        heroPhysics.velY -= 16.5 * dt;
+        heroPhysics.pos.y += heroPhysics.velY * dt;
+        if (heroPhysics.pos.y <= 0) {
+          heroPhysics.pos.y = 0;
+          heroPhysics.velY = 0;
+          heroPhysics.isGrounded = true;
+        }
+      }
+
+      // Attack countdown
+      if (heroPhysics.currentAction === 'attack') {
+        heroPhysics.actionTimer -= dt;
+        if (heroPhysics.actionTimer <= 0) {
+          heroPhysics.currentAction = moveMag > 0.08 ? 'walk' : 'idle';
+        }
+      }
+
+      updateStatusText();
+
+      // Apply world transform & smoothly follow camera target
+      heroRoot.position.copy(heroPhysics.pos);
+      heroRoot.rotation.y = heroPhysics.facingAngle;
+      controls.target.lerp(
+        new THREE.Vector3(heroPhysics.pos.x, heroPhysics.pos.y + 1.15 * heroConfig.height, heroPhysics.pos.z),
+        Math.min(1, dt * 8)
+      );
+
+      // Joint Pose Calculations
+      const basePelvisY = 0.96;
+
+      if (!heroPhysics.isGrounded) {
+        // Airborne Jump Pose
+        pelvisPivot.position.y = basePelvisY;
+        pelvisPivot.rotation.set(0.08, 0, 0);
+        torsoPivot.rotation.set(0.12, 0, 0);
+        headPivot.rotation.set(-0.1, 0, 0);
+
+        leftArm.shoulderPivot.rotation.set(-2.3, 0, -0.35);
+        leftArm.elbowPivot.rotation.set(-0.4, 0, 0);
+        rightArm.shoulderPivot.rotation.set(-2.3, 0, 0.35);
+        rightArm.elbowPivot.rotation.set(-0.4, 0, 0);
+
+        leftLeg.hipPivot.rotation.set(-0.55, 0, 0);
+        leftLeg.kneePivot.rotation.set(0.85, 0, 0);
+        rightLeg.hipPivot.rotation.set(0.35, 0, 0);
+        rightLeg.kneePivot.rotation.set(0.45, 0, 0);
+        capePivot.rotation.x = 0.65;
+      } else if (heroPhysics.currentAction === 'attack') {
+        // Hero Slash / Wave Action
+        const p = 1 - heroPhysics.actionTimer / 0.65;
+        const swing = Math.sin(p * Math.PI);
+
+        pelvisPivot.position.y = basePelvisY - swing * 0.05;
+        pelvisPivot.rotation.set(0, -swing * 0.35, 0);
+        torsoPivot.rotation.set(swing * 0.18, swing * 0.45, 0);
+        headPivot.rotation.set(0, -swing * 0.2, 0);
+
+        rightArm.shoulderPivot.rotation.set(-2.1 + swing * 2.5, 0, 0.25);
+        rightArm.elbowPivot.rotation.set(-0.35, 0, 0);
+
+        leftArm.shoulderPivot.rotation.set(0.45 * swing, 0, -0.3);
+        leftArm.elbowPivot.rotation.set(-0.5, 0, 0);
+
+        leftLeg.hipPivot.rotation.set(-0.25 * swing, 0, 0);
+        leftLeg.kneePivot.rotation.set(0.3 * swing, 0, 0);
+        rightLeg.hipPivot.rotation.set(0.25 * swing, 0, 0);
+        rightLeg.kneePivot.rotation.set(0.2 * swing, 0, 0);
+        capePivot.rotation.x = 0.25 + swing * 0.35;
+      } else if (heroPhysics.currentAction === 'dance') {
+        // Energetic Hero Dance Groove
+        const beat = elapsed * 6.5;
+        const bounce = Math.abs(Math.sin(beat)) * 0.09;
+        const sway = Math.sin(beat * 0.5);
+
+        pelvisPivot.position.y = basePelvisY - bounce;
+        pelvisPivot.rotation.set(0, sway * 0.28, sway * 0.12);
+        torsoPivot.rotation.set(0.08, -sway * 0.32, -sway * 0.16);
+        headPivot.rotation.set(Math.sin(beat) * 0.1, sway * 0.25, sway * 0.14);
+
+        leftArm.shoulderPivot.rotation.set(-1.9 + Math.sin(beat) * 0.45, 0, -0.45);
+        leftArm.elbowPivot.rotation.set(-0.95 + Math.cos(beat) * 0.3, 0, 0);
+
+        rightArm.shoulderPivot.rotation.set(-1.9 - Math.sin(beat) * 0.45, 0, 0.45);
+        rightArm.elbowPivot.rotation.set(-0.95 - Math.cos(beat) * 0.3, 0, 0);
+
+        leftLeg.hipPivot.rotation.set(Math.max(0, Math.sin(beat)) * -0.45, 0, -0.08);
+        leftLeg.kneePivot.rotation.set(Math.max(0, Math.sin(beat)) * 0.75, 0, 0);
+
+        rightLeg.hipPivot.rotation.set(Math.max(0, -Math.sin(beat)) * -0.45, 0, 0.08);
+        rightLeg.kneePivot.rotation.set(Math.max(0, -Math.sin(beat)) * 0.75, 0, 0);
+
+        capePivot.rotation.x = 0.22 + bounce * 1.8;
+      } else if (heroPhysics.currentAction === 'walk') {
+        // Dynamic Walk / Run Cycle
+        heroPhysics.walkPhase += dt * (7.5 + moveMag * 4.5);
+        const w = heroPhysics.walkPhase;
+        const stride = 0.65 * moveMag;
+        const bob = Math.abs(Math.cos(w)) * 0.055 * moveMag;
+
+        pelvisPivot.position.y = basePelvisY - bob;
+        pelvisPivot.rotation.set(0.06 * moveMag, Math.sin(w) * 0.12, 0);
+        torsoPivot.rotation.set(0.08 * moveMag, -Math.sin(w) * 0.16, 0);
+        headPivot.rotation.set(-0.08 * moveMag, Math.sin(w) * 0.06, 0);
+
+        leftLeg.hipPivot.rotation.set(Math.sin(w) * stride, 0, 0);
+        leftLeg.kneePivot.rotation.set(Math.max(0, -Math.cos(w)) * 0.75 * moveMag, 0, 0);
+
+        rightLeg.hipPivot.rotation.set(-Math.sin(w) * stride, 0, 0);
+        rightLeg.kneePivot.rotation.set(Math.max(0, Math.cos(w)) * 0.75 * moveMag, 0, 0);
+
+        leftArm.shoulderPivot.rotation.set(-Math.sin(w) * stride * 0.85, 0, -0.14);
+        leftArm.elbowPivot.rotation.set(-0.35 - Math.max(0, Math.sin(w)) * 0.35, 0, 0);
+
+        rightArm.shoulderPivot.rotation.set(Math.sin(w) * stride * 0.85, 0, 0.14);
+        rightArm.elbowPivot.rotation.set(-0.35 - Math.max(0, -Math.sin(w)) * 0.35, 0, 0);
+
+        capePivot.rotation.x = 0.25 + moveMag * 0.35 + Math.sin(w * 2) * 0.06;
+      } else {
+        // Subtle Hero Breathing Idle
+        const breath = Math.sin(elapsed * 2.4);
+        pelvisPivot.position.y = basePelvisY + breath * 0.012;
+        pelvisPivot.rotation.set(0, 0, 0);
+        torsoPivot.rotation.set(breath * 0.025, 0, 0);
+        headPivot.rotation.set(-breath * 0.02, Math.sin(elapsed * 0.9) * 0.06, 0);
+
+        leftArm.shoulderPivot.rotation.set(0.04, 0, -0.14 - breath * 0.02);
+        leftArm.elbowPivot.rotation.set(-0.22, 0, 0);
+
+        rightArm.shoulderPivot.rotation.set(0.04, 0, 0.14 + breath * 0.02);
+        rightArm.elbowPivot.rotation.set(-0.22, 0, 0);
+
+        leftLeg.hipPivot.rotation.set(0, 0, -0.04);
+        leftLeg.kneePivot.rotation.set(0, 0, 0);
+
+        rightLeg.hipPivot.rotation.set(0, 0, 0.04);
+        rightLeg.kneePivot.rotation.set(0, 0, 0);
+
+        capePivot.rotation.x = 0.14 + breath * 0.03;
+      }
+    }
+
+    // =========================================================================
+    // 7. KEYFRAME ANIMATION CLIP GENERATOR FOR .GLB EXPORT
+    // =========================================================================
+    function buildExportAnimationClips() {
+      const clips = [];
+
+      // 1. Idle Clip (2.0s loop)
+      {
+        const times = [0, 1.0, 2.0];
+        const tracks = [
+          new THREE.VectorKeyframeTrack('Pelvis.position', times, [
+            0, 0.96, 0,
+            0, 0.975, 0,
+            0, 0.96, 0
+          ]),
+          new THREE.QuaternionKeyframeTrack('Torso.quaternion', times, [
+            ...new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0)).toArray(),
+            ...new THREE.Quaternion().setFromEuler(new THREE.Euler(0.03, 0, 0)).toArray(),
+            ...new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0)).toArray()
+          ]),
+          new THREE.QuaternionKeyframeTrack('LeftUpperArm.quaternion', times, [
+            ...new THREE.Quaternion().setFromEuler(new THREE.Euler(0.04, 0, -0.14)).toArray(),
+            ...new THREE.Quaternion().setFromEuler(new THREE.Euler(0.04, 0, -0.18)).toArray(),
+            ...new THREE.Quaternion().setFromEuler(new THREE.Euler(0.04, 0, -0.14)).toArray()
+          ]),
+          new THREE.QuaternionKeyframeTrack('RightUpperArm.quaternion', times, [
+            ...new THREE.Quaternion().setFromEuler(new THREE.Euler(0.04, 0, 0.14)).toArray(),
+            ...new THREE.Quaternion().setFromEuler(new THREE.Euler(0.04, 0, 0.18)).toArray(),
+            ...new THREE.Quaternion().setFromEuler(new THREE.Euler(0.04, 0, 0.14)).toArray()
+          ])
+        ];
+        clips.push(new THREE.AnimationClip('Idle', 2.0, tracks));
+      }
+
+      // 2. Walk Clip (1.0s loop)
+      {
+        const times = [0, 0.25, 0.5, 0.75, 1.0];
+        const q = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z)).toArray();
+
+        const tracks = [
+          new THREE.VectorKeyframeTrack('Pelvis.position', times, [
+            0, 0.96, 0,
+            0, 0.92, 0,
+            0, 0.96, 0,
+            0, 0.92, 0,
+            0, 0.96, 0
+          ]),
+          new THREE.QuaternionKeyframeTrack('LeftThigh.quaternion', times, [
+            ...q(0, 0, 0),
+            ...q(0.6, 0, 0),
+            ...q(0, 0, 0),
+            ...q(-0.6, 0, 0),
+            ...q(0, 0, 0)
+          ]),
+          new THREE.QuaternionKeyframeTrack('LeftCalf.quaternion', times, [
+            ...q(0.1, 0, 0),
+            ...q(0.05, 0, 0),
+            ...q(0.45, 0, 0),
+            ...q(0.65, 0, 0),
+            ...q(0.1, 0, 0)
+          ]),
+          new THREE.QuaternionKeyframeTrack('RightThigh.quaternion', times, [
+            ...q(0, 0, 0),
+            ...q(-0.6, 0, 0),
+            ...q(0, 0, 0),
+            ...q(0.6, 0, 0),
+            ...q(0, 0, 0)
+          ]),
+          new THREE.QuaternionKeyframeTrack('RightCalf.quaternion', times, [
+            ...q(0.45, 0, 0),
+            ...q(0.65, 0, 0),
+            ...q(0.1, 0, 0),
+            ...q(0.05, 0, 0),
+            ...q(0.45, 0, 0)
+          ]),
+          new THREE.QuaternionKeyframeTrack('LeftUpperArm.quaternion', times, [
+            ...q(0, 0, -0.14),
+            ...q(-0.5, 0, -0.14),
+            ...q(0, 0, -0.14),
+            ...q(0.5, 0, -0.14),
+            ...q(0, 0, -0.14)
+          ]),
+          new THREE.QuaternionKeyframeTrack('RightUpperArm.quaternion', times, [
+            ...q(0, 0, 0.14),
+            ...q(0.5, 0, 0.14),
+            ...q(0, 0, 0.14),
+            ...q(-0.5, 0, 0.14),
+            ...q(0, 0, 0.14)
+          ]),
+          new THREE.QuaternionKeyframeTrack('CapePivot.quaternion', times, [
+            ...q(0.35, 0, 0),
+            ...q(0.48, 0, 0),
+            ...q(0.35, 0, 0),
+            ...q(0.48, 0, 0),
+            ...q(0.35, 0, 0)
+          ])
+        ];
+        clips.push(new THREE.AnimationClip('Walk', 1.0, tracks));
+      }
+
+      // 3. Dance Clip (1.2s loop)
+      {
+        const times = [0, 0.3, 0.6, 0.9, 1.2];
+        const q = (x, y, z) => new THREE.Quaternion().setFromEuler(new THREE.Euler(x, y, z)).toArray();
+
+        const tracks = [
+          new THREE.VectorKeyframeTrack('Pelvis.position', times, [
+            0, 0.96, 0,
+            0, 0.88, 0,
+            0, 0.96, 0,
+            0, 0.88, 0,
+            0, 0.96, 0
+          ]),
+          new THREE.QuaternionKeyframeTrack('Torso.quaternion', times, [
+            ...q(0.05, 0, 0),
+            ...q(0.1, -0.28, -0.14),
+            ...q(0.05, 0, 0),
+            ...q(0.1, 0.28, 0.14),
+            ...q(0.05, 0, 0)
+          ]),
+          new THREE.QuaternionKeyframeTrack('LeftUpperArm.quaternion', times, [
+            ...q(-1.9, 0, -0.45),
+            ...q(-1.5, 0, -0.45),
+            ...q(-1.9, 0, -0.45),
+            ...q(-2.25, 0, -0.45),
+            ...q(-1.9, 0, -0.45)
+          ]),
+          new THREE.QuaternionKeyframeTrack('RightUpperArm.quaternion', times, [
+            ...q(-1.9, 0, 0.45),
+            ...q(-2.25, 0, 0.45),
+            ...q(-1.9, 0, 0.45),
+            ...q(-1.5, 0, 0.45),
+            ...q(-1.9, 0, 0.45)
+          ]),
+          new THREE.QuaternionKeyframeTrack('LeftThigh.quaternion', times, [
+            ...q(0, 0, -0.06),
+            ...q(-0.4, 0, -0.06),
+            ...q(0, 0, -0.06),
+            ...q(0, 0, -0.06),
+            ...q(0, 0, -0.06)
+          ]),
+          new THREE.QuaternionKeyframeTrack('RightThigh.quaternion', times, [
+            ...q(0, 0, 0.06),
+            ...q(0, 0, 0.06),
+            ...q(0, 0, 0.06),
+            ...q(-0.4, 0, 0.06),
+            ...q(0, 0, 0.06)
+          ])
+        ];
+        clips.push(new THREE.AnimationClip('Dance', 1.2, tracks));
+      }
+
+      return clips;
+    }
+
+    // =========================================================================
+    // 8. EXPORT .GLB HANDLER (BINARY GLTF WITH BAKED CUSTOMIZATION & CLIPS)
+    // =========================================================================
+    const toastBox = document.getElementById('toast-box');
+    const toastText = document.getElementById('toast-text');
+    let toastTimeout = null;
+
+    function showToast(msg) {
+      toastText.textContent = msg;
+      toastBox.classList.remove('opacity-0', '-translate-y-2');
+      toastBox.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toastBox.classList.remove('opacity-100', 'translate-y-0');
+        toastBox.classList.add('opacity-0', '-translate-y-2');
+      }, 2800);
+    }
+
+    document.getElementById('btn-export-glb').addEventListener('click', () => {
+      try {
+        showToast('Baking custom-hero.glb...');
+
+        // Temporarily reset root world position/rotation to origin for clean export
+        const prevPos = heroRoot.position.clone();
+        const prevRot = heroRoot.rotation.clone();
+        heroRoot.position.set(0, 0, 0);
+        heroRoot.rotation.set(0, 0, 0);
+        heroRoot.updateMatrixWorld(true);
+
+        const exporter = new GLTFExporter();
+        const animations = buildExportAnimationClips();
+
+        exporter.parse(
+          heroRoot,
+          (result) => {
+            // Restore live scene position & rotation
+            heroRoot.position.copy(prevPos);
+            heroRoot.rotation.copy(prevRot);
+
+            if (result instanceof ArrayBuffer) {
+              const blob = new Blob([result], { type: 'model/gltf-binary' });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = 'custom-hero.glb';
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+              setTimeout(() => URL.revokeObjectURL(url), 1500);
+              showToast('Downloaded custom-hero.glb!');
+            } else {
+              showToast('Export error: Unexpected format');
+            }
+          },
+          (err) => {
+            heroRoot.position.copy(prevPos);
+            heroRoot.rotation.copy(prevRot);
+            console.error('GLTFExporter Error:', err);
+            showToast('Failed to export .GLB');
+          },
+          {
+            binary: true,
+            onlyVisible: true,
+            animations
+          }
+        );
+      } catch (error) {
+        console.error(error);
+        showToast('Export error occurred');
+      }
+    });
+
+    // =========================================================================
+    // 9. EDITOR DRAWER & UI BINDINGS
+    // =========================================================================
+    const editorDrawer = document.getElementById('editor-drawer');
+    const btnToggleEditor = document.getElementById('btn-toggle-editor');
+    const btnCloseEditor = document.getElementById('btn-close-editor');
+
+    function openEditor() {
+      editorDrawer.classList.remove('closed');
+      editorDrawer.classList.add('open');
+    }
+    function closeEditor() {
+      editorDrawer.classList.remove('open');
+      editorDrawer.classList.add('closed');
+    }
+
+    btnToggleEditor.addEventListener('click', () => {
+      if (editorDrawer.classList.contains('open')) closeEditor();
+      else openEditor();
+    });
+    btnCloseEditor.addEventListener('click', closeEditor);
+
+    // Tab Switching
+    const tabs = document.querySelectorAll('.editor-tab');
+    const panels = document.querySelectorAll('.tab-panel');
+    tabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const target = tab.dataset.tab;
+        tabs.forEach((t) => {
+          t.classList.remove('bg-slate-900', 'text-white');
+          t.classList.add('bg-slate-100', 'text-slate-600');
+        });
+        tab.classList.remove('bg-slate-100', 'text-slate-600');
+        tab.classList.add('bg-slate-900', 'text-white');
+
+        panels.forEach((p) => {
+          p.classList.toggle('hidden', p.id !== `tab-${target}`);
+        });
+      });
+    });
+
+    // Color Swatches & Color Pickers
+    const colorPickers = {
+      skin: document.getElementById('picker-skin'),
+      armor: document.getElementById('picker-armor'),
+      pants: document.getElementById('picker-pants'),
+      boots: document.getElementById('picker-boots'),
+      accent: document.getElementById('picker-accent')
+    };
+
+    Object.entries(colorPickers).forEach(([key, picker]) => {
+      picker.addEventListener('input', (e) => {
+        heroConfig[key] = e.target.value;
+        applyHeroCustomization();
+      });
+    });
+
+    document.querySelectorAll('[data-color-target]').forEach((group) => {
+      const targetKey = group.dataset.colorTarget;
+      group.querySelectorAll('.swatch').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const hex = btn.dataset.color;
+          heroConfig[targetKey] = hex;
+          if (colorPickers[targetKey]) colorPickers[targetKey].value = hex;
+          applyHeroCustomization();
+        });
+      });
+    });
+
+    // Headgear Buttons
+    const gearBtns = document.querySelectorAll('.gear-btn');
+    gearBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        heroConfig.headgear = btn.dataset.headgear;
+        gearBtns.forEach((b) => {
+          b.classList.remove('border-2', 'border-slate-900', 'bg-slate-900', 'text-white');
+          b.classList.add('border', 'border-slate-200', 'bg-slate-50', 'text-slate-700');
+        });
+        btn.classList.remove('border', 'border-slate-200', 'bg-slate-50', 'text-slate-700');
+        btn.classList.add('border-2', 'border-slate-900', 'bg-slate-900', 'text-white');
+        applyHeroCustomization();
+      });
+    });
+
+    // Handheld Prop Buttons
+    const propBtns = document.querySelectorAll('.prop-btn');
+    propBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        heroConfig.prop = btn.dataset.prop;
+        propBtns.forEach((b) => {
+          b.classList.remove('border-2', 'border-slate-900', 'bg-slate-900', 'text-white');
+          b.classList.add('border', 'border-slate-200', 'bg-slate-50', 'text-slate-700');
+        });
+        btn.classList.remove('border', 'border-slate-200', 'bg-slate-50', 'text-slate-700');
+        btn.classList.add('border-2', 'border-slate-900', 'bg-slate-900', 'text-white');
+        applyHeroCustomization();
+      });
+    });
+
+    // Cape Toggle
+    const btnToggleCape = document.getElementById('btn-toggle-cape');
+    btnToggleCape.addEventListener('click', () => {
+      heroConfig.cape = !heroConfig.cape;
+      btnToggleCape.classList.toggle('bg-slate-900', heroConfig.cape);
+      btnToggleCape.classList.toggle('justify-end', heroConfig.cape);
+      btnToggleCape.classList.toggle('bg-slate-300', !heroConfig.cape);
+      btnToggleCape.classList.toggle('justify-start', !heroConfig.cape);
+      applyHeroCustomization();
+    });
+
+    // Proportion Sliders
+    const sliderHeight = document.getElementById('slider-height');
+    const sliderBulk = document.getElementById('slider-bulk');
+    const sliderHead = document.getElementById('slider-head');
+
+    sliderHeight.addEventListener('input', (e) => {
+      heroConfig.height = parseFloat(e.target.value);
+      document.getElementById('val-height').textContent = `${heroConfig.height.toFixed(2)}x`;
+      applyHeroCustomization();
+    });
+
+    sliderBulk.addEventListener('input', (e) => {
+      heroConfig.bulk = parseFloat(e.target.value);
+      document.getElementById('val-bulk').textContent = `${heroConfig.bulk.toFixed(2)}x`;
+      applyHeroCustomization();
+    });
+
+    sliderHead.addEventListener('input', (e) => {
+      heroConfig.headScale = parseFloat(e.target.value);
+      document.getElementById('val-head').textContent = `${heroConfig.headScale.toFixed(2)}x`;
+      applyHeroCustomization();
+    });
+
+    // Reset Hero Customization
+    document.getElementById('btn-reset-hero').addEventListener('click', () => {
+      Object.assign(heroConfig, defaultConfig);
+
+      Object.entries(colorPickers).forEach(([key, picker]) => {
+        picker.value = defaultConfig[key];
+      });
+
+      sliderHeight.value = defaultConfig.height;
+      document.getElementById('val-height').textContent = '1.00x';
+      sliderBulk.value = defaultConfig.bulk;
+      document.getElementById('val-bulk').textContent = '1.00x';
+      sliderHead.value = defaultConfig.headScale;
+      document.getElementById('val-head').textContent = '1.00x';
+
+      gearBtns.forEach((b) => {
+        const active = b.dataset.headgear === defaultConfig.headgear;
+        b.classList.toggle('border-2', active);
+        b.classList.toggle('border-slate-900', active);
+        b.classList.toggle('bg-slate-900', active);
+        b.classList.toggle('text-white', active);
+        b.classList.toggle('border', !active);
+        b.classList.toggle('border-slate-200', !active);
+        b.classList.toggle('bg-slate-50', !active);
+        b.classList.toggle('text-slate-700', !active);
+      });
+
+      propBtns.forEach((b) => {
+        const active = b.dataset.prop === defaultConfig.prop;
+        b.classList.toggle('border-2', active);
+        b.classList.toggle('border-slate-900', active);
+        b.classList.toggle('bg-slate-900', active);
+        b.classList.toggle('text-white', active);
+        b.classList.toggle('border', !active);
+        b.classList.toggle('border-slate-200', !active);
+        b.classList.toggle('bg-slate-50', !active);
+        b.classList.toggle('text-slate-700', !active);
+      });
+
+      btnToggleCape.classList.add('bg-slate-900', 'justify-end');
+      btnToggleCape.classList.remove('bg-slate-300', 'justify-start');
+
+      applyHeroCustomization();
+      showToast('Hero reset to defaults');
+    });
+
+    // =========================================================================
+    // 10. RESPONSIVE RESIZE & MAIN RENDER LOOP
+    // =========================================================================
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const elapsed = clock.getElapsedTime();
+
+      updateHeroAnimation(dt, elapsed);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    window.onload = () => {
+      animate();
+    };
+  </script>
+</body>
+</html>
+```
